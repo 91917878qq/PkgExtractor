@@ -35,6 +35,7 @@ public partial class MainWindow : Window
 
         var asm = typeof(MainWindow).Assembly.GetName().Version;
         VersionText.Text = $"v{asm?.Major ?? 0}.{asm?.Minor ?? 0}.{asm?.Build ?? 0}";
+        ThemeBtn.Content = App.IsDark ? "\uE706" : "\uE708";
 
         OutputBox.Text = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
@@ -57,6 +58,13 @@ public partial class MainWindow : Window
 
     private void Close_Click(object sender, RoutedEventArgs e) => Close();
 
+    private void Theme_Click(object sender, RoutedEventArgs e)
+    {
+        App.ApplyTheme(!App.IsDark);
+        ThemeStore.Save(App.IsDark);
+        ThemeBtn.Content = App.IsDark ? "\uE706" : "\uE708";
+    }
+
     // ---------------- drag & drop ----------------
 
     private void Window_DragOver(object sender, DragEventArgs e)
@@ -67,7 +75,7 @@ public partial class MainWindow : Window
         e.Handled = true;
 
         DropZone.BorderBrush = (Brush)FindResource("B.Accent");
-        DropZone.Background = new SolidColorBrush(Color.FromArgb(0x1A, 0x6C, 0x8C, 0xFF));
+        DropZone.Background = (Brush)FindResource("B.RowSelect");
     }
 
     private void Window_DragLeave(object sender, DragEventArgs e) => ResetDropZone();
@@ -306,11 +314,11 @@ public partial class MainWindow : Window
     private ExtractionOptions CurrentOptions() => new()
     {
         OutputDirectory = OutputBox.Text?.Trim() ?? "",
-        ConvertTextures = ChkConvert.IsChecked == true,
+        ConvertTextures = true,
         KeepOriginalTex = ChkKeepTex.IsChecked == true,
         ExtractAllMipmaps = ChkAllMips.IsChecked == true,
-        SubfolderPerPackage = ChkSubfolder.IsChecked == true,
-        Overwrite = ChkOverwrite.IsChecked == true,
+        SubfolderPerPackage = true,
+        Overwrite = true,
     };
 
     // ---------------- MP4 export ----------------
@@ -342,8 +350,8 @@ public partial class MainWindow : Window
         _cts = new CancellationTokenSource();
 
         var paths = _queue.Select(q => q.FullPath).ToList();
-        var subfolder = ChkSubfolder.IsChecked == true;
-        var overwrite = ChkOverwrite.IsChecked == true;
+        var subfolder = true;
+        var overwrite = true;
 
         AppendLog($"导出 MP4 · {paths.Count} 个文件 → {output}");
 
@@ -480,13 +488,12 @@ public partial class MainWindow : Window
         var options = new ExtractionOptions
         {
             OutputDirectory = output,
-            ConvertTextures = ChkConvert.IsChecked == true,
+            ConvertTextures = true,
             KeepOriginalTex = ChkKeepTex.IsChecked == true,
             ExtractAllMipmaps = ChkAllMips.IsChecked == true,
-            SubfolderPerPackage = ChkSubfolder.IsChecked == true,
-            Overwrite = ChkOverwrite.IsChecked == true,
+            SubfolderPerPackage = true,
+            Overwrite = true,
         };
-        // (kept for clarity; CurrentOptions() mirrors the same mapping)
 
         SetBusy(true);
         _cts = new CancellationTokenSource();
@@ -529,9 +536,7 @@ public partial class MainWindow : Window
                 if (item.Status == "处理中") item.Status = "完成";
 
             StatusText.Text =
-                $"完成 · {result.PackageCount} 个包 / {result.Files.Count} 个文件 / " +
-                $"{FormatSize(result.TotalBytes)} / 贴图转换 {result.ConvertedTexCount} / " +
-                $"耗时 {result.Elapsed.TotalSeconds:0.0}s";
+                $"完成：已解包 {result.PackageCount} 个包，共 {result.Files.Count} 个文件（{FormatSize(result.TotalBytes)}）";
 
             AppendLog(StatusText.Text);
 
@@ -574,14 +579,23 @@ public partial class MainWindow : Window
     private void SetBusy(bool busy)
     {
         _busy = busy;
-        ExtractBtn.Content = busy ? "取消" : "开始解包";
+        ExtractBtn.Content = busy ? "取消" : "解包全部";
         OpenOutputBtn.IsEnabled = !busy;
         PreviewBtn.IsEnabled = !busy;
         ExportMp4Btn.IsEnabled = !busy;
         ToggleLog.IsEnabled = true;
 
-        foreach (var item in new FrameworkElement[] { ChkConvert, ChkKeepTex, ChkAllMips, ChkSubfolder, ChkOverwrite })
+        foreach (var item in new FrameworkElement[] { ChkKeepTex, ChkAllMips, AdvToggle })
             item.IsEnabled = !busy;
+    }
+
+    // ---------------- advanced ----------------
+
+    private void AdvToggle_Click(object sender, RoutedEventArgs e)
+    {
+        var show = AdvPanel.Visibility != Visibility.Visible;
+        AdvPanel.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        AdvToggle.Content = show ? "▾ 高级设置" : "▸ 高级设置";
     }
 
     // ---------------- log ----------------
@@ -590,7 +604,7 @@ public partial class MainWindow : Window
     {
         var show = LogPanel.Visibility != Visibility.Visible;
         LogPanel.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
-        ToggleLog.Content = show ? "隐藏日志" : "显示日志";
+        ToggleLog.Content = show ? "收起日志" : "详细日志";
 
         if (show)
             LogScroll.ScrollToEnd();
@@ -606,9 +620,6 @@ public partial class MainWindow : Window
 
         LogBox.Text = _log.ToString();
         LogScroll.ScrollToEnd();
-
-        if (LogPanel.Visibility != Visibility.Visible && !_busy)
-            ToggleLog.Content = "显示日志 ·";
     }
 
     private static string FormatSize(long bytes)

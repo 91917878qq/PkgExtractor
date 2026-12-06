@@ -180,11 +180,6 @@ public partial class PreviewWindow : Window
         UpdateSelectionBadge();
     }
 
-    private void SelectNone_Click(object sender, RoutedEventArgs e)
-    {
-        foreach (var root in _roots) ApplyCheckedDeep(root, false);
-        UpdateSelectionBadge();
-    }
 
     private void NodeCheck_Click(object sender, RoutedEventArgs e)
     {
@@ -202,8 +197,6 @@ public partial class PreviewWindow : Window
             total += package.Nodes.Count;
             selected += package.Nodes.Count(n => n.Selected);
         }
-
-        SelBadge.Text = $"已选 {selected} / {total}";
         SaveBtn.Content = selected > 0 ? $"保存选中 ({selected})" : "保存选中";
         SaveBtn.IsEnabled = selected > 0;
     }
@@ -232,7 +225,6 @@ public partial class PreviewWindow : Window
         TextScroll.Visibility = Visibility.Collapsed;
         PreviewPlaceholder.Visibility = Visibility.Visible;
         PreviewPlaceholder.Text = "无预览";
-        PreviewMeta.Text = "";
     }
 
     // ---------------- media playback ----------------
@@ -275,11 +267,10 @@ public partial class PreviewWindow : Window
             {
                 File.WriteAllBytes(temp, data);
             }
-            catch (Exception ex)
+            catch
             {
                 PreviewPlaceholder.Visibility = Visibility.Visible;
                 PreviewPlaceholder.Text = "🎬 视频文件";
-                PreviewMeta.Text = Mp4Exporter.Describe(data) + "\n无法预览：" + ex.Message;
                 return;
             }
 
@@ -304,16 +295,6 @@ public partial class PreviewWindow : Window
         PosSlider.Minimum = 0;
         PosSlider.Maximum = info is { DurationSeconds: > 0 } ? info.DurationSeconds : 1;
         PosSlider.Value = 0;
-
-        var meta = Mp4Probe.Probe(data) is { } i
-            ? $"{Mp4Exporter.Describe(data)} · {PreviewNode.FormatSize(data.Length)}"
-            : $"{PreviewNode.FormatSize(data.Length)} · 视频";
-
-        // Explain the common "plays too fast / too slow" confusion in the tool itself.
-        if (info is { FrameRate: > 0 } && Math.Abs(info.FrameRate - Math.Round(info.FrameRate)) < 0.01)
-            meta += $"\n按原速播放（{info.FrameRate:0.##} fps，{info.SampleCount} 帧 / {info.DurationSeconds:0.###}s），导出时不重新编码，速度与源文件一致。";
-
-        PreviewMeta.Text = meta;
 
         _tick?.Stop();
         _tick = new System.Windows.Threading.DispatcherTimer
@@ -420,14 +401,10 @@ public partial class PreviewWindow : Window
                 {
                     PreviewImage.Source = _imageCache;
                     PreviewImage.Visibility = Visibility.Visible;
-                    PreviewMeta.Text = $"{FormatSize(data.Length)} · {DescribeImage(_imageCache)}";
                     return;
                 }
             }
-            catch (Exception ex)
-            {
-                PreviewMeta.Text = "无法解码图片：" + ex.Message;
-            }
+            catch { /* fall through to placeholder */ }
         }
         else if (node.Kind == "video")
         {
@@ -438,14 +415,12 @@ public partial class PreviewWindow : Window
         {
             PreviewPlaceholder.Visibility = Visibility.Visible;
             PreviewPlaceholder.Text = "🎞 动画 GIF";
-            PreviewMeta.Text = $"{FormatSize(data.Length)} · GIF · 保存后可查看动画";
             return;
         }
         else if (node.Kind == "audio")
         {
             PreviewPlaceholder.Visibility = Visibility.Visible;
             PreviewPlaceholder.Text = "🎵 音频文件";
-            PreviewMeta.Text = $"{FormatSize(data.Length)} · {ext.TrimStart('.').ToUpperInvariant()}";
             return;
         }
 
@@ -457,7 +432,6 @@ public partial class PreviewWindow : Window
                 var text = DecodeText(data);
                 PreviewText.Text = text.Length > 200_000 ? text[..200_000] + "\n\n…（已截断）" : text;
                 TextScroll.Visibility = Visibility.Visible;
-                PreviewMeta.Text = $"{FormatSize(data.Length)} · 文本";
                 return;
             }
             catch { /* fall through */ }
@@ -465,10 +439,9 @@ public partial class PreviewWindow : Window
 
         PreviewPlaceholder.Visibility = Visibility.Visible;
         PreviewPlaceholder.Text = "无法预览此类型";
-        PreviewMeta.Text = $"{FormatSize(data.Length)} · {ext.TrimStart('.').ToUpperInvariant()}";
 
         if (node.Warning is not null)
-            PreviewMeta.Text += "\n" + node.Warning;
+            PreviewPlaceholder.Text += "\n" + node.Warning;
     }
 
     private static ImageSource? DecodeImage(byte[] data)
